@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -173,5 +174,34 @@ public ResponseEntity<ApiError> handleIdentityUnavailable(
             Map.of()
     );
 }
+
+@ExceptionHandler(GuardAvailabilityException.class)
+public ResponseEntity<ApiError> handleGuardAvailability(
+        GuardAvailabilityException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "GUARD_AVAILABILITY_CONFLICT",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(OptimisticLockingFailureException.class)
+public ResponseEntity<ApiError> handleConcurrentUpdate(
+        OptimisticLockingFailureException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "CONCURRENT_GUARD_UPDATE",
+            "Guard data changed concurrently. Retry the request.",
+            request,
+            Map.of()
+    );
+}
+
 
 }
