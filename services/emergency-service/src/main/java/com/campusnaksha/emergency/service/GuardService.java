@@ -1,6 +1,8 @@
 
 package com.campusnaksha.emergency.service;
 
+import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -11,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.campusnaksha.emergency.client.GuardEligibilityClient;
 import com.campusnaksha.emergency.dto.CreateGuardRequest;
 import com.campusnaksha.emergency.dto.GuardResponse;
+import com.campusnaksha.emergency.dto.UpdateGuardLocationRequest;
 import com.campusnaksha.emergency.entity.Guard;
 import com.campusnaksha.emergency.entity.GuardStatus;
 import com.campusnaksha.emergency.exception.GuardAlreadyExistsException;
@@ -131,6 +134,54 @@ public class GuardService {
                 .trim()
                 .toUpperCase(Locale.ROOT);
     }
+
+
+
+@Transactional(readOnly = true)
+public GuardResponse getOwnProfile(UUID userId) {
+
+    Guard guard = guardRepository
+            .findByUserId(userId)
+            .orElseThrow(
+                    () -> new GuardNotFoundException(userId)
+            );
+
+    return toResponse(guard);
+}
+
+@Transactional
+public GuardResponse updateOwnLocation(
+        UUID userId,
+        UpdateGuardLocationRequest request
+) {
+
+    Guard guard = guardRepository
+            .findByUserId(userId)
+            .orElseThrow(
+                    () -> new GuardNotFoundException(userId)
+            );
+
+    guard.setLastLatitude(
+            request.latitude().setScale(
+                    6,
+                    RoundingMode.HALF_UP
+            )
+    );
+
+    guard.setLastLongitude(
+            request.longitude().setScale(
+                    6,
+                    RoundingMode.HALF_UP
+            )
+    );
+
+    guard.setLastLocationUpdate(Instant.now());
+
+    Guard saved = guardRepository.saveAndFlush(guard);
+
+    return toResponse(saved);
+}
+
 
     // =========================================
     // MAP ENTITY TO RESPONSE
