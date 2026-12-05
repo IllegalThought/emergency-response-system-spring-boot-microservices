@@ -23,3 +23,12 @@ spring:
 
 server:
   port: 8083
+
+security:
+  jwt:
+    issuer: campus-naksha-identity
+    secret: ${JWT_SECRET}
+
+clients:
+  identity:
+    base-url: ${IDENTITY_BASE_URL:http://localhost:8081}
