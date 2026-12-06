@@ -48,8 +48,11 @@ public class SecurityConfig {
                         )
                         .permitAll()
 
-                        .anyRequest()
-                        .authenticated()
+                        .requestMatchers("/api/admin/users/**")
+.hasRole("ADMIN")
+
+.anyRequest()
+.authenticated()
                 )
 
                 .exceptionHandling(exceptions ->
