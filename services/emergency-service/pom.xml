@@ -107,6 +107,14 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+
+<!-- Redis GEO indexing -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-redis</artifactId>
+</dependency>
+
+
        
 <!-- Application Tests -->
 <dependency>
