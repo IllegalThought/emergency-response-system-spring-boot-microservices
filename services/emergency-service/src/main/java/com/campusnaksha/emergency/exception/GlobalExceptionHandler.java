@@ -218,5 +218,33 @@ public ResponseEntity<ApiError> handleConcurrentUpdate(
     );
 }
 
+@ExceptionHandler(NoAvailableGuardException.class)
+public ResponseEntity<ApiError> handleNoAvailableGuard(
+        NoAvailableGuardException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "NO_AVAILABLE_GUARD",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(SosAssignmentConflictException.class)
+public ResponseEntity<ApiError> handleAssignmentConflict(
+        SosAssignmentConflictException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "SOS_ASSIGNMENT_CONFLICT",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
 
 }
