@@ -114,6 +114,21 @@ public class GlobalExceptionHandler {
         );
     }
 
+@ExceptionHandler(SosNotFoundException.class)
+public ResponseEntity<ApiError> handleSosNotFound(
+        SosNotFoundException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.NOT_FOUND,
+            "SOS_NOT_FOUND",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiError> handleAccessDenied(
             AccessDeniedException ex,
