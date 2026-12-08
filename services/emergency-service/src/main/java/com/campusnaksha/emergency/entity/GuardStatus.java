@@ -23,9 +23,12 @@ public enum GuardStatus {
                     || next == OFF_DUTY
                     || next == OFFLINE;
 
-            case RESERVED ->
-                    next == AVAILABLE
-                    || next == BUSY;
+          
+case RESERVED ->
+        next == AVAILABLE
+        || next == BUSY
+        || next == OFFLINE;
+
 
             case BUSY ->
                     next == AVAILABLE

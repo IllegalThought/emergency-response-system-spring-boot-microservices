@@ -114,6 +114,21 @@ public class GlobalExceptionHandler {
         );
     }
 
+@ExceptionHandler(SosNotFoundException.class)
+public ResponseEntity<ApiError> handleSosNotFound(
+        SosNotFoundException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.NOT_FOUND,
+            "SOS_NOT_FOUND",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiError> handleAccessDenied(
             AccessDeniedException ex,
@@ -198,6 +213,62 @@ public ResponseEntity<ApiError> handleConcurrentUpdate(
             HttpStatus.CONFLICT,
             "CONCURRENT_GUARD_UPDATE",
             "Guard data changed concurrently. Retry the request.",
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(NoAvailableGuardException.class)
+public ResponseEntity<ApiError> handleNoAvailableGuard(
+        NoAvailableGuardException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "NO_AVAILABLE_GUARD",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(SosAssignmentConflictException.class)
+public ResponseEntity<ApiError> handleAssignmentConflict(
+        SosAssignmentConflictException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "SOS_ASSIGNMENT_CONFLICT",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(AssignmentNotFoundException.class)
+public ResponseEntity<ApiError> handleAssignmentNotFound(
+        AssignmentNotFoundException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.NOT_FOUND,
+            "ASSIGNMENT_NOT_FOUND",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(AssignmentResponseConflictException.class)
+public ResponseEntity<ApiError> handleAssignmentResponseConflict(
+        AssignmentResponseConflictException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "ASSIGNMENT_RESPONSE_CONFLICT",
+            ex.getMessage(),
             request,
             Map.of()
     );
