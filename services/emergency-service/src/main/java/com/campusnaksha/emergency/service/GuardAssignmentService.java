@@ -1,6 +1,7 @@
 
 package com.campusnaksha.emergency.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -144,6 +145,114 @@ public class GuardAssignmentService {
 
         return toResponse(assignment);
     }
+
+
+@Transactional
+public GuardAssignmentResponse rejectAssignment(
+        UUID userId,
+        UUID assignmentId
+) {
+
+    // Initial lookup only to identify related records.
+    SosAssignment initial = assignmentRepository
+            .findById(assignmentId)
+            .orElseThrow(AssignmentNotFoundException::new);
+
+    UUID sosId = initial.getSosRequest().getId();
+    UUID guardId = initial.getGuard().getId();
+
+    // Use the same lock order as acceptance:
+    // SOS -> Guard -> Assignment.
+    SosRequest sos = sosRepository
+            .findByIdForUpdate(sosId)
+            .orElseThrow(AssignmentNotFoundException::new);
+
+    Guard guard = guardRepository
+            .findByIdForUpdate(guardId)
+            .orElseThrow(AssignmentNotFoundException::new);
+
+    SosAssignment assignment = assignmentRepository
+            .findByIdForUpdate(assignmentId)
+            .orElseThrow(AssignmentNotFoundException::new);
+
+    // Only the assigned guard may reject.
+    if (!guard.getUserId().equals(userId)) {
+        throw new AccessDeniedException(
+                "You cannot reject another guard's assignment."
+        );
+    }
+
+    if (assignment.getStatus() != AssignmentStatus.PENDING) {
+        throw new AssignmentResponseConflictException(
+                "Assignment is no longer pending."
+        );
+    }
+
+    if (guard.getStatus() != GuardStatus.RESERVED) {
+        throw new AssignmentResponseConflictException(
+                "Guard is not reserved."
+        );
+    }
+
+    if (sos.getStatus() != SosStatus.GUARD_ASSIGNED
+            || sos.getAssignedGuard() == null
+            || !sos.getAssignedGuard().getId().equals(guardId)
+            || !assignment.getSosRequest().getId().equals(sosId)
+            || !assignment.getGuard().getId().equals(guardId)) {
+        throw new AssignmentResponseConflictException(
+                "SOS and assignment records do not match."
+        );
+    }
+
+    if (!assignment.getStatus().canTransitionTo(
+            AssignmentStatus.REJECTED)
+            || !sos.getStatus().canTransitionTo(
+                    SosStatus.SEARCHING_FOR_GUARD)) {
+        throw new AssignmentResponseConflictException(
+                "Invalid rejection transition."
+        );
+    }
+
+    Instant now = Instant.now();
+
+    // Return to AVAILABLE only with recent GPS.
+    Instant lastGps = guard.getLastLocationUpdate();
+
+    boolean freshGps =
+            guard.getLastLatitude() != null
+            && guard.getLastLongitude() != null
+            && lastGps != null
+            && !lastGps.isAfter(now)
+            && !lastGps.isBefore(
+                    now.minus(Duration.ofMinutes(2))
+            );
+
+    GuardStatus releaseStatus = freshGps
+            ? GuardStatus.AVAILABLE
+            : GuardStatus.OFFLINE;
+
+    if (!guard.getStatus().canTransitionTo(releaseStatus)) {
+        throw new AssignmentResponseConflictException(
+                "Invalid guard release transition."
+        );
+    }
+
+    // Update all three entities together.
+    assignment.setStatus(AssignmentStatus.REJECTED);
+    assignment.setRespondedAt(now);
+
+    guard.setStatus(releaseStatus);
+
+    sos.setStatus(SosStatus.SEARCHING_FOR_GUARD);
+    sos.setAssignedGuard(null);
+
+    assignmentRepository.saveAndFlush(assignment);
+    guardRepository.saveAndFlush(guard);
+    sosRepository.saveAndFlush(sos);
+
+    return toResponse(assignment);
+}
+
 
     private GuardAssignmentResponse toResponse(
             SosAssignment assignment

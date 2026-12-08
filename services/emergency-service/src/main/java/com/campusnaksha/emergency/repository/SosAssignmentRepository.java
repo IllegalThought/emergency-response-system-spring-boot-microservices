@@ -50,4 +50,12 @@ Optional<SosAssignment> findByIdForUpdate(
         @Param("assignmentId") UUID assignmentId
 );
 
+
+boolean existsBySosRequestIdAndGuardIdAndStatusIn(
+        UUID sosId,
+        UUID guardId,
+        java.util.Collection<AssignmentStatus> statuses
+);
+
+
 }

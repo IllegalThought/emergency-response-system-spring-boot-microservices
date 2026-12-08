@@ -38,6 +38,21 @@ public class GuardAssignmentController {
         return assignmentService.getPendingAssignments(userId);
     }
 
+@PostMapping("/{assignmentId}/reject")
+public GuardAssignmentResponse reject(
+        @AuthenticationPrincipal Jwt jwt,
+        @PathVariable UUID assignmentId
+) {
+    UUID userId = UUID.fromString(jwt.getSubject());
+
+    return assignmentService.rejectAssignment(
+            userId,
+            assignmentId
+    );
+}
+
+
+
     @PostMapping("/{assignmentId}/accept")
     public GuardAssignmentResponse accept(
             @AuthenticationPrincipal Jwt jwt,
