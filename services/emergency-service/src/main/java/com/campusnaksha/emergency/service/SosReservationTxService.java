@@ -28,8 +28,14 @@ import com.campusnaksha.emergency.repository.SosRequestRepository;
 @Service
 public class SosReservationTxService {
 
-    private static final Duration MAX_GPS_AGE =
+    private static final Duration LOCATION_MAX_AGE =
             Duration.ofMinutes(2);
+
+    private static final List<AssignmentStatus> EXCLUDED_STATUSES =
+            List.of(
+                    AssignmentStatus.REJECTED,
+                    AssignmentStatus.EXPIRED
+            );
 
     private final SosRequestRepository sosRepository;
     private final GuardRepository guardRepository;
@@ -51,12 +57,16 @@ public class SosReservationTxService {
             List<GuardCandidateResponse> candidates
     ) {
 
-        // Lock the SOS row to prevent duplicate assignment.
-        SosRequest sos = sosRepository
-                .findByIdForUpdate(sosId)
+        // STEP 1: Lock the SOS row.
+        // Prevents concurrent requests from assigning
+        // multiple guards to the same SOS.
+
+        SosRequest sos = sosRepository.findByIdForUpdate(sosId)
                 .orElseThrow(() ->
                         new SosNotFoundException(sosId)
                 );
+
+        // STEP 2: Validate SOS eligibility.
 
         if (sos.getStatus() != SosStatus.CREATED
                 || sos.getAssignedGuard() != null) {
@@ -66,48 +76,83 @@ public class SosReservationTxService {
             );
         }
 
-        Instant now = Instant.now();
-        Instant cutoff = now.minus(MAX_GPS_AGE);
+        // STEP 3: Validate candidate list.
 
-        // Candidates are already ordered nearest first.
+        if (candidates == null || candidates.isEmpty()) {
+            throw new NoAvailableGuardException();
+        }
+
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(LOCATION_MAX_AGE);
+
+        // STEP 4: Iterate through candidates.
+        // Assumes candidates are sorted by nearest distance.
+
         for (GuardCandidateResponse candidate : candidates) {
 
-            // Atomic conditional database update.
+            // STEP 5: Validate candidate data.
+
+            if (candidate == null
+                    || candidate.guardId() == null
+                    || !Double.isFinite(candidate.distanceMeters())
+                    || candidate.distanceMeters() < 0) {
+
+                continue;
+            }
+
+            UUID guardId = candidate.guardId();
+
+            // STEP 6: Check whether this guard has already
+            // rejected or timed out for this specific SOS.
+            //
+            // A rejected/expired guard must not receive
+            // the same SOS offer again.
+
+            boolean previouslyDeclined =
+                    assignmentRepository
+                            .existsBySosRequestIdAndGuardIdAndStatusIn(
+                                    sosId,
+                                    guardId,
+                                    EXCLUDED_STATUSES
+                            );
+
+            if (previouslyDeclined) {
+                continue;
+            }
+
+            // STEP 7: Atomically reserve the guard.
+            //
+            // The repository update must only succeed when:
+            // - Guard is AVAILABLE
+            // - Guard location is fresh
+            //
+            // This prevents double reservation.
+
             int updated = guardRepository.reserveIfAvailable(
-                    candidate.guardId(),
+                    guardId,
                     cutoff,
                     now
             );
 
             if (updated != 1) {
-                // Guard was taken or became ineligible.
-                // Try the next candidate.
                 continue;
             }
 
-            Guard guard = guardRepository
-                    .findById(candidate.guardId())
-                    .orElseThrow();
+            // STEP 8: Retrieve the reserved guard.
 
-            // Follow the existing SOS state machine.
-            if (!sos.getStatus().canTransitionTo(
-                    SosStatus.SEARCHING_FOR_GUARD)) {
-                throw new SosAssignmentConflictException(
-                        "Invalid SOS transition."
-                );
-            }
+            Guard guard = guardRepository.findById(guardId)
+                    .orElseThrow(() ->
+                            new IllegalStateException(
+                                    "Reserved guard not found: " + guardId
+                            )
+                    );
 
-            sos.setStatus(SosStatus.SEARCHING_FOR_GUARD);
-
-            if (!sos.getStatus().canTransitionTo(
-                    SosStatus.GUARD_ASSIGNED)) {
-                throw new SosAssignmentConflictException(
-                        "Cannot mark SOS as assigned."
-                );
-            }
+            // STEP 9: Update SOS status.
 
             sos.setStatus(SosStatus.GUARD_ASSIGNED);
             sos.setAssignedGuard(guard);
+
+            // STEP 10: Create assignment.
 
             SosAssignment assignment = new SosAssignment();
 
@@ -120,23 +165,31 @@ public class SosReservationTxService {
                             .setScale(2, RoundingMode.HALF_UP)
             );
 
-            SosAssignment saved =
+            // STEP 11: Save assignment and SOS.
+            //
+            // Both operations run inside one transaction.
+            // Any runtime failure rolls back the transaction.
+
+            SosAssignment savedAssignment =
                     assignmentRepository.saveAndFlush(assignment);
 
             sosRepository.saveAndFlush(sos);
 
+            // STEP 12: Return successful reservation.
+
             return new SosAssignmentResponse(
-                    saved.getId(),
-                    sosId,
+                    savedAssignment.getId(),
+                    sos.getId(),
                     guard.getId(),
-                    saved.getStatus(),
+                    savedAssignment.getStatus(),
                     sos.getStatus(),
-                    saved.getDistanceMeters(),
-                    saved.getOfferedAt()
+                    savedAssignment.getDistanceMeters(),
+                    savedAssignment.getOfferedAt()
             );
         }
 
-        // Transaction rolls back. No partial reservation.
+        // STEP 13: No eligible candidate was reserved.
+
         throw new NoAvailableGuardException();
     }
 }

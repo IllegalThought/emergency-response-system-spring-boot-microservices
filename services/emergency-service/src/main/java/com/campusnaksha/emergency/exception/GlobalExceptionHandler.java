@@ -246,5 +246,33 @@ public ResponseEntity<ApiError> handleAssignmentConflict(
     );
 }
 
+@ExceptionHandler(AssignmentNotFoundException.class)
+public ResponseEntity<ApiError> handleAssignmentNotFound(
+        AssignmentNotFoundException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.NOT_FOUND,
+            "ASSIGNMENT_NOT_FOUND",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
+@ExceptionHandler(AssignmentResponseConflictException.class)
+public ResponseEntity<ApiError> handleAssignmentResponseConflict(
+        AssignmentResponseConflictException ex,
+        HttpServletRequest request
+) {
+    return build(
+            HttpStatus.CONFLICT,
+            "ASSIGNMENT_RESPONSE_CONFLICT",
+            ex.getMessage(),
+            request,
+            Map.of()
+    );
+}
+
 
 }
