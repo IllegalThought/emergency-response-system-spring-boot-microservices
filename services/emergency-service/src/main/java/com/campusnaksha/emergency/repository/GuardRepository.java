@@ -5,12 +5,15 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.campusnaksha.emergency.entity.Guard;
 import com.campusnaksha.emergency.entity.GuardStatus;
+
+import jakarta.persistence.LockModeType;
 
 public interface GuardRepository extends JpaRepository<Guard, UUID> {
 
@@ -42,6 +45,16 @@ int reserveIfAvailable(
         @Param("cutoff") Instant cutoff,
         @Param("now") Instant now
 );
+
+@Lock(LockModeType.PESSIMISTIC_WRITE)
+@Query("""
+        SELECT g FROM Guard g
+        WHERE g.id = :guardId
+        """)
+Optional<Guard> findByIdForUpdate(
+        @Param("guardId") UUID guardId
+);
+
 
 
 }
