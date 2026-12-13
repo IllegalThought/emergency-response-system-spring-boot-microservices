@@ -45,3 +45,10 @@ campus:
     geo:
       refresh-ms: 15000
       initial-ms: 1000
+
+  sos:
+    offer-timeout: PT30S
+    expiry-scan-ms: 5000
+    expiry-initial-ms: 2000
+    reassignment-scan-ms: 5000
+    reassignment-initial-ms: 7000

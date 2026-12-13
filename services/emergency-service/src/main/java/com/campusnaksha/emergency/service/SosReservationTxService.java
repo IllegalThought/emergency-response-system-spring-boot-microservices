@@ -57,27 +57,26 @@ public class SosReservationTxService {
             List<GuardCandidateResponse> candidates
     ) {
 
-        // STEP 1: Lock the SOS row.
-        // Prevents concurrent requests from assigning
-        // multiple guards to the same SOS.
-
+        // STEP 1: Lock SOS to prevent concurrent assignments.
         SosRequest sos = sosRepository.findByIdForUpdate(sosId)
                 .orElseThrow(() ->
                         new SosNotFoundException(sosId)
                 );
 
-        // STEP 2: Validate SOS eligibility.
+        // STEP 2: Allow initial assignment and reassignment.
+        SosStatus currentStatus = sos.getStatus();
 
-        if (sos.getStatus() != SosStatus.CREATED
-                || sos.getAssignedGuard() != null) {
+        boolean eligibleStatus =
+                currentStatus == SosStatus.CREATED
+                || currentStatus == SosStatus.SEARCHING_FOR_GUARD;
 
+        if (!eligibleStatus || sos.getAssignedGuard() != null) {
             throw new SosAssignmentConflictException(
                     "SOS is not eligible for a new assignment."
             );
         }
 
         // STEP 3: Validate candidate list.
-
         if (candidates == null || candidates.isEmpty()) {
             throw new NoAvailableGuardException();
         }
@@ -85,30 +84,22 @@ public class SosReservationTxService {
         Instant now = Instant.now();
         Instant cutoff = now.minus(LOCATION_MAX_AGE);
 
-        // STEP 4: Iterate through candidates.
-        // Assumes candidates are sorted by nearest distance.
-
+        // STEP 4: Iterate nearest-first candidates.
         for (GuardCandidateResponse candidate : candidates) {
 
-            // STEP 5: Validate candidate data.
-
+            // STEP 5: Validate candidate.
             if (candidate == null
                     || candidate.guardId() == null
                     || !Double.isFinite(candidate.distanceMeters())
                     || candidate.distanceMeters() < 0) {
-
                 continue;
             }
 
             UUID guardId = candidate.guardId();
 
-            // STEP 6: Check whether this guard has already
-            // rejected or timed out for this specific SOS.
-            //
-            // A rejected/expired guard must not receive
-            // the same SOS offer again.
-
-            boolean previouslyDeclined =
+            // STEP 6: Exclude previously rejected or
+            // expired offers for this specific SOS.
+            boolean previouslyRejectedOrExpired =
                     assignmentRepository
                             .existsBySosRequestIdAndGuardIdAndStatusIn(
                                     sosId,
@@ -116,18 +107,12 @@ public class SosReservationTxService {
                                     EXCLUDED_STATUSES
                             );
 
-            if (previouslyDeclined) {
+            if (previouslyRejectedOrExpired) {
                 continue;
             }
 
-            // STEP 7: Atomically reserve the guard.
-            //
-            // The repository update must only succeed when:
-            // - Guard is AVAILABLE
-            // - Guard location is fresh
-            //
-            // This prevents double reservation.
-
+            // STEP 7: Atomically reserve AVAILABLE guard
+            // with fresh GPS information.
             int updated = guardRepository.reserveIfAvailable(
                     guardId,
                     cutoff,
@@ -138,8 +123,7 @@ public class SosReservationTxService {
                 continue;
             }
 
-            // STEP 8: Retrieve the reserved guard.
-
+            // STEP 8: Load reserved guard.
             Guard guard = guardRepository.findById(guardId)
                     .orElseThrow(() ->
                             new IllegalStateException(
@@ -147,13 +131,33 @@ public class SosReservationTxService {
                             )
                     );
 
-            // STEP 9: Update SOS status.
+            // STEP 9: Follow SOS state machine.
+            // CREATED -> SEARCHING_FOR_GUARD -> GUARD_ASSIGNED
+            // Or SEARCHING_FOR_GUARD -> GUARD_ASSIGNED
+
+            if (sos.getStatus() == SosStatus.CREATED) {
+
+                if (!sos.getStatus().canTransitionTo(
+                        SosStatus.SEARCHING_FOR_GUARD)) {
+                    throw new SosAssignmentConflictException(
+                            "SOS cannot enter SEARCHING_FOR_GUARD."
+                    );
+                }
+
+                sos.setStatus(SosStatus.SEARCHING_FOR_GUARD);
+            }
+
+            if (!sos.getStatus().canTransitionTo(
+                    SosStatus.GUARD_ASSIGNED)) {
+                throw new SosAssignmentConflictException(
+                        "SOS cannot transition to GUARD_ASSIGNED."
+                );
+            }
 
             sos.setStatus(SosStatus.GUARD_ASSIGNED);
             sos.setAssignedGuard(guard);
 
-            // STEP 10: Create assignment.
-
+            // STEP 10: Create PENDING assignment.
             SosAssignment assignment = new SosAssignment();
 
             assignment.setSosRequest(sos);
@@ -165,18 +169,13 @@ public class SosReservationTxService {
                             .setScale(2, RoundingMode.HALF_UP)
             );
 
-            // STEP 11: Save assignment and SOS.
-            //
-            // Both operations run inside one transaction.
-            // Any runtime failure rolls back the transaction.
-
+            // STEP 11: Save inside the same transaction.
             SosAssignment savedAssignment =
                     assignmentRepository.saveAndFlush(assignment);
 
             sosRepository.saveAndFlush(sos);
 
-            // STEP 12: Return successful reservation.
-
+            // STEP 12: Return assignment response.
             return new SosAssignmentResponse(
                     savedAssignment.getId(),
                     sos.getId(),
@@ -188,8 +187,7 @@ public class SosReservationTxService {
             );
         }
 
-        // STEP 13: No eligible candidate was reserved.
-
+        // STEP 13: No eligible guards remaining.
         throw new NoAvailableGuardException();
     }
 }

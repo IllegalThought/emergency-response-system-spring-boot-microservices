@@ -10,6 +10,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.campusnaksha.emergency.dto.AssignmentLink;
 import com.campusnaksha.emergency.dto.GuardAssignmentResponse;
 import com.campusnaksha.emergency.entity.AssignmentStatus;
 import com.campusnaksha.emergency.entity.Guard;
@@ -30,16 +31,18 @@ public class GuardAssignmentService {
     private final GuardRepository guardRepository;
     private final SosAssignmentRepository assignmentRepository;
     private final SosRequestRepository sosRepository;
-
-    public GuardAssignmentService(
-            GuardRepository guardRepository,
-            SosAssignmentRepository assignmentRepository,
-            SosRequestRepository sosRepository
-    ) {
-        this.guardRepository = guardRepository;
-        this.assignmentRepository = assignmentRepository;
-        this.sosRepository = sosRepository;
-    }
+    private final SosOfferPolicy offerPolicy;
+public GuardAssignmentService(
+        GuardRepository guardRepository,
+        SosAssignmentRepository assignmentRepository,
+        SosRequestRepository sosRepository,
+        SosOfferPolicy offerPolicy
+) {
+    this.guardRepository = guardRepository;
+    this.assignmentRepository = assignmentRepository;
+    this.sosRepository = sosRepository;
+    this.offerPolicy = offerPolicy;
+}
 
     @Transactional(readOnly = true)
     public List<GuardAssignmentResponse> getPendingAssignments(
@@ -69,12 +72,12 @@ public class GuardAssignmentService {
 
         // Initial lookup to determine the SOS and guard IDs.
         // This is not the authoritative state check.
-        SosAssignment initial = assignmentRepository
-                .findById(assignmentId)
-                .orElseThrow(AssignmentNotFoundException::new);
+AssignmentLink link = assignmentRepository
+        .findLinkIds(assignmentId)
+        .orElseThrow(AssignmentNotFoundException::new);
 
-        UUID sosId = initial.getSosRequest().getId();
-        UUID guardId = initial.getGuard().getId();
+UUID sosId = link.sosId();
+UUID guardId = link.guardId();
 
         // Maintain consistent locking order:
         // SOS -> Guard -> Assignment.
@@ -102,6 +105,18 @@ public class GuardAssignmentService {
                     "Assignment is no longer pending."
             );
         }
+        // Prevent acceptance after the offer deadline,
+// even before the expiry scheduler has run.
+
+if (offerPolicy.hasExpired(
+        assignment.getOfferedAt(),
+        Instant.now()
+)) {
+
+    throw new AssignmentResponseConflictException(
+            "Assignment offer has expired."
+    );
+}
 
         if (guard.getStatus() != GuardStatus.RESERVED) {
             throw new AssignmentResponseConflictException(
@@ -154,12 +169,12 @@ public GuardAssignmentResponse rejectAssignment(
 ) {
 
     // Initial lookup only to identify related records.
-    SosAssignment initial = assignmentRepository
-            .findById(assignmentId)
-            .orElseThrow(AssignmentNotFoundException::new);
+    AssignmentLink link = assignmentRepository
+        .findLinkIds(assignmentId)
+        .orElseThrow(AssignmentNotFoundException::new);
 
-    UUID sosId = initial.getSosRequest().getId();
-    UUID guardId = initial.getGuard().getId();
+UUID sosId = link.sosId();
+UUID guardId = link.guardId();
 
     // Use the same lock order as acceptance:
     // SOS -> Guard -> Assignment.

@@ -37,6 +37,18 @@ public interface SosRequestRepository extends JpaRepository<SosRequest, UUID> {
 Optional<SosRequest> findByIdForUpdate(
         @Param("sosId") UUID sosId
 );
+// Find SOS requests waiting for a new guard.
+// Returns only their UUIDs to avoid loading unnecessary entities.
+@Query("""
+        SELECT s.id
+        FROM SosRequest s
+        WHERE s.status = :status
+          AND s.assignedGuard IS NULL
+        ORDER BY s.updatedAt ASC
+        """)
+List<UUID> findUnassignedIdsByStatus(
+        @Param("status") SosStatus status
+);
 
 
 }
